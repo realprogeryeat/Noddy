@@ -16,12 +16,12 @@ from google.auth.transport.requests import Request
 from google.cloud import firestore
 from google.cloud.firestore_v1 import FieldFilter
 from openai import OpenAI
-
+import tempfile
 load_dotenv()
 TELEGRAM_TOKEN = os.getenv('TELEGRAM_TOKEN')
 OPENAI_API_KEY = os.getenv('OPENAI_API_KEY')
-
 # ================= CONFIG =================
+
 
 SCOPES = [
     "https://www.googleapis.com/auth/calendar",
@@ -1106,6 +1106,37 @@ def action_callback(call):
     except Exception as e:
         bot.answer_callback_query(call.id, f"Ошибка: {e}")
 
+
+@bot.message_handler(content_types=["voice"])
+def handle_voice(message):
+    chat_id = message.chat.id
+    file_info = bot.get_file(message.voice.file_id)
+    file_path = file_info.file_path
+
+    downloaded_file = bot.download_file(file_path)
+
+    temp_dir = tempfile.gettempdir()
+    audio_filename = os.path.join(temp_dir, f"{message.voice.file_id}.ogg")
+
+    with open(audio_filename, "wb") as f:
+        f.write(downloaded_file)
+
+    try:
+        with open(audio_filename, "rb") as audio_file:
+            r = openai_client.audio.transcriptions.create(
+                model="whisper-1",
+                file=audio_file
+            )
+        text = r.text
+
+
+        universal_handler(type("Message", (), {"chat": message.chat, "text": text}))
+    except Exception as e:
+        bot.send_message(chat_id, f"❌ Ошибка распознавания голоса: {e}")
+        print("VOICE ERROR:", e)
+    finally:
+        if os.path.exists(audio_filename):
+            os.remove(audio_filename)
 
 # =================TIMEZONE =================
 @bot.message_handler(commands=["timezone"])
